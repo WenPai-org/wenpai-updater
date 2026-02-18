@@ -17,224 +17,227 @@
  */
 
 if ( ! defined( 'ABSPATH' ) ) {
-    exit;
+	exit;
 }
 
 if ( class_exists( 'WenPai_Updater' ) ) {
-    return;
+	return;
 }
 
 class WenPai_Updater {
 
-    /**
-     * 更新器版本号。
-     *
-     * @var string
-     */
-    const VERSION = '1.0.0';
+	/**
+	 * 更新器版本号。
+	 *
+	 * @var string
+	 */
+	const VERSION = '1.0.0';
 
-    /**
-     * 云桥 API 地址。
-     *
-     * @var string
-     */
-    const API_URL = 'https://updates.wenpai.net/api/v1';
+	/**
+	 * 云桥 API 地址。
+	 *
+	 * @var string
+	 */
+	const API_URL = 'https://updates.wenpai.net/api/v1';
 
-    /**
-     * 插件主文件 basename（如 wpslug/wpslug.php）。
-     *
-     * @var string
-     */
-    private $plugin_file;
+	/**
+	 * 插件主文件 basename（如 wpslug/wpslug.php）。
+	 *
+	 * @var string
+	 */
+	private $plugin_file;
 
-    /**
-     * 插件 slug（如 wpslug）。
-     *
-     * @var string
-     */
-    private $slug;
+	/**
+	 * 插件 slug（如 wpslug）。
+	 *
+	 * @var string
+	 */
+	private $slug;
 
-    /**
-     * 当前插件版本。
-     *
-     * @var string
-     */
-    private $version;
+	/**
+	 * 当前插件版本。
+	 *
+	 * @var string
+	 */
+	private $version;
 
-    /**
-     * 初始化更新器。
-     *
-     * @param string $plugin_file 插件主文件路径（plugin_basename 格式）。
-     * @param string $version     当前插件版本号。
-     */
-    public function __construct( string $plugin_file, string $version ) {
-        $this->plugin_file = $plugin_file;
-        $this->slug        = dirname( $plugin_file );
-        $this->version     = $version;
+	/**
+	 * 初始化更新器。
+	 *
+	 * @param string $plugin_file 插件主文件路径（plugin_basename 格式）。
+	 * @param string $version     当前插件版本号。
+	 */
+	public function __construct( string $plugin_file, string $version ) {
+		$this->plugin_file = $plugin_file;
+		$this->slug        = dirname( $plugin_file );
+		$this->version     = $version;
 
-        // 检查是否被 wp-china-yes 集中更新接管
-        $is_overridden = apply_filters(
-            'wenpai_updater_override',
-            false,
-            $this->slug
-        );
+		// 检查是否被 wp-china-yes 集中更新接管
+		$is_overridden = apply_filters(
+			'wenpai_updater_override',
+			false,
+			$this->slug
+		);
 
-        if ( ! $is_overridden ) {
-            $this->register_hooks();
-        }
-    }
+		if ( ! $is_overridden ) {
+			$this->register_hooks();
+		}
+	}
 
-    /**
-     * 注册 WordPress hooks。
-     */
-    private function register_hooks(): void {
-        // Update URI: https://updates.wenpai.net 触发此 filter
-        add_filter(
-            'update_plugins_updates.wenpai.net',
-            [ $this, 'check_update' ],
-            10,
-            4
-        );
+	/**
+	 * 注册 WordPress hooks。
+	 */
+	private function register_hooks(): void {
+		// Update URI: https://updates.wenpai.net 触发此 filter
+		add_filter(
+			'update_plugins_updates.wenpai.net',
+			array( $this, 'check_update' ),
+			10,
+			4
+		);
 
-        // 插件详情弹窗
-        add_filter( 'plugins_api', [ $this, 'plugin_info' ], 20, 3 );
-    }
+		// 插件详情弹窗
+		add_filter( 'plugins_api', array( $this, 'plugin_info' ), 20, 3 );
+	}
 
-    /**
-     * 检查插件更新。
-     *
-     * WordPress 在检查更新时，对声明了 Update URI 的插件
-     * 触发 update_plugins_{hostname} filter。
-     *
-     * @param array|false $update      当前更新数据。
-     * @param array       $plugin_data 插件头信息。
-     * @param string      $plugin_file 插件文件路径。
-     * @param string[]    $locales     语言列表。
-     * @return object|false 更新数据或 false。
-     */
-    public function check_update( $update, array $plugin_data, string $plugin_file, array $locales ) {
-        if ( $plugin_file !== $this->plugin_file ) {
-            return $update;
-        }
+	/**
+	 * 检查插件更新。
+	 *
+	 * WordPress 在检查更新时，对声明了 Update URI 的插件
+	 * 触发 update_plugins_{hostname} filter。
+	 *
+	 * @param array|false $update      当前更新数据。
+	 * @param array       $plugin_data 插件头信息。
+	 * @param string      $plugin_file 插件文件路径。
+	 * @param string[]    $locales     语言列表。
+	 * @return object|false 更新数据或 false。
+	 */
+	public function check_update( $update, array $plugin_data, string $plugin_file, array $locales ) {
+		if ( $plugin_file !== $this->plugin_file ) {
+			return $update;
+		}
 
-        $response = $this->api_request( 'update-check', [
-            'plugins' => [
-                $this->plugin_file => [
-                    'Version' => $this->version,
-                ],
-            ],
-        ] );
+		$response = $this->api_request(
+			'update-check',
+			array(
+				'plugins' => array(
+					$this->plugin_file => array(
+						'Version' => $this->version,
+					),
+				),
+			)
+		);
 
-        if ( is_wp_error( $response ) || empty( $response['plugins'][ $this->plugin_file ] ) ) {
-            return $update;
-        }
+		if ( is_wp_error( $response ) || empty( $response['plugins'][ $this->plugin_file ] ) ) {
+			return $update;
+		}
 
-        $data = $response['plugins'][ $this->plugin_file ];
+		$data = $response['plugins'][ $this->plugin_file ];
 
-        return (object) [
-            'id'           => $data['id'] ?? '',
-            'slug'         => $data['slug'] ?? $this->slug,
-            'plugin'       => $this->plugin_file,
-            'version'      => $data['version'] ?? '',
-            'new_version'  => $data['version'] ?? '',
-            'url'          => $data['url'] ?? '',
-            'package'      => $data['package'] ?? '',
-            'icons'        => $data['icons'] ?? [],
-            'banners'      => $data['banners'] ?? [],
-            'requires'     => $data['requires'] ?? '',
-            'tested'       => $data['tested'] ?? '',
-            'requires_php' => $data['requires_php'] ?? '',
-        ];
-    }
+		return (object) array(
+			'id'           => $data['id'] ?? '',
+			'slug'         => $data['slug'] ?? $this->slug,
+			'plugin'       => $this->plugin_file,
+			'version'      => $data['version'] ?? '',
+			'new_version'  => $data['version'] ?? '',
+			'url'          => $data['url'] ?? '',
+			'package'      => $data['package'] ?? '',
+			'icons'        => $data['icons'] ?? array(),
+			'banners'      => $data['banners'] ?? array(),
+			'requires'     => $data['requires'] ?? '',
+			'tested'       => $data['tested'] ?? '',
+			'requires_php' => $data['requires_php'] ?? '',
+		);
+	}
 
-    /**
-     * 插件详情弹窗数据。
-     *
-     * 当用户在 WP 后台点击"查看详情"时触发。
-     *
-     * @param false|object|array $result 当前结果。
-     * @param string             $action API 动作。
-     * @param object             $args   请求参数。
-     * @return false|object 插件信息或 false。
-     */
-    public function plugin_info( $result, string $action, object $args ) {
-        if ( 'plugin_information' !== $action ) {
-            return $result;
-        }
+	/**
+	 * 插件详情弹窗数据。
+	 *
+	 * 当用户在 WP 后台点击"查看详情"时触发。
+	 *
+	 * @param false|object|array $result 当前结果。
+	 * @param string             $action API 动作。
+	 * @param object             $args   请求参数。
+	 * @return false|object 插件信息或 false。
+	 */
+	public function plugin_info( $result, string $action, object $args ) {
+		if ( 'plugin_information' !== $action ) {
+			return $result;
+		}
 
-        if ( ! isset( $args->slug ) || $args->slug !== $this->slug ) {
-            return $result;
-        }
+		if ( ! isset( $args->slug ) || $args->slug !== $this->slug ) {
+			return $result;
+		}
 
-        $response = $this->api_request( "plugins/{$this->slug}/info" );
+		$response = $this->api_request( "plugins/{$this->slug}/info" );
 
-        if ( is_wp_error( $response ) ) {
-            return $result;
-        }
+		if ( is_wp_error( $response ) ) {
+			return $result;
+		}
 
-        $info                = new stdClass();
-        $info->name          = $response['name'] ?? '';
-        $info->slug          = $response['slug'] ?? $this->slug;
-        $info->version       = $response['version'] ?? '';
-        $info->author        = $response['author'] ?? '';
-        $info->homepage      = $response['homepage'] ?? '';
-        $info->download_link = $response['download_link'] ?? '';
-        $info->requires      = $response['requires'] ?? '';
-        $info->tested        = $response['tested'] ?? '';
-        $info->requires_php  = $response['requires_php'] ?? '';
-        $info->last_updated  = $response['last_updated'] ?? '';
-        $info->icons         = $response['icons'] ?? [];
-        $info->banners       = $response['banners'] ?? [];
-        $info->sections      = $response['sections'] ?? [];
+		$info                = new stdClass();
+		$info->name          = $response['name'] ?? '';
+		$info->slug          = $response['slug'] ?? $this->slug;
+		$info->version       = $response['version'] ?? '';
+		$info->author        = $response['author'] ?? '';
+		$info->homepage      = $response['homepage'] ?? '';
+		$info->download_link = $response['download_link'] ?? '';
+		$info->requires      = $response['requires'] ?? '';
+		$info->tested        = $response['tested'] ?? '';
+		$info->requires_php  = $response['requires_php'] ?? '';
+		$info->last_updated  = $response['last_updated'] ?? '';
+		$info->icons         = $response['icons'] ?? array();
+		$info->banners       = $response['banners'] ?? array();
+		$info->sections      = $response['sections'] ?? array();
 
-        return $info;
-    }
+		return $info;
+	}
 
-    /**
-     * 向云桥 API 发送请求。
-     *
-     * @param string     $endpoint API 端点（不含 /api/v1/ 前缀）。
-     * @param array|null $body     POST 请求体（null 则用 GET）。
-     * @return array|WP_Error 解码后的响应或错误。
-     */
-    private function api_request( string $endpoint, ?array $body = null ) {
-        $url = self::API_URL . '/' . ltrim( $endpoint, '/' );
+	/**
+	 * 向云桥 API 发送请求。
+	 *
+	 * @param string     $endpoint API 端点（不含 /api/v1/ 前缀）。
+	 * @param array|null $body     POST 请求体（null 则用 GET）。
+	 * @return array|WP_Error 解码后的响应或错误。
+	 */
+	private function api_request( string $endpoint, ?array $body = null ) {
+		$url = self::API_URL . '/' . ltrim( $endpoint, '/' );
 
-        $args = [
-            'timeout' => 10,
-            'headers' => [
-                'Accept' => 'application/json',
-            ],
-        ];
+		$args = array(
+			'timeout' => 10,
+			'headers' => array(
+				'Accept' => 'application/json',
+			),
+		);
 
-        if ( null !== $body ) {
-            $args['headers']['Content-Type'] = 'application/json';
-            $args['body'] = wp_json_encode( $body );
-            $response = wp_remote_post( $url, $args );
-        } else {
-            $response = wp_remote_get( $url, $args );
-        }
+		if ( null !== $body ) {
+			$args['headers']['Content-Type'] = 'application/json';
+			$args['body']                    = wp_json_encode( $body );
+			$response                        = wp_remote_post( $url, $args );
+		} else {
+			$response = wp_remote_get( $url, $args );
+		}
 
-        if ( is_wp_error( $response ) ) {
-            return $response;
-        }
+		if ( is_wp_error( $response ) ) {
+			return $response;
+		}
 
-        $code = wp_remote_retrieve_response_code( $response );
-        if ( 200 !== $code ) {
-            return new WP_Error(
-                'wenpai_bridge_error',
-                sprintf( 'WenPai Bridge API returned %d', $code )
-            );
-        }
+		$code = wp_remote_retrieve_response_code( $response );
+		if ( 200 !== $code ) {
+			return new WP_Error(
+				'wenpai_bridge_error',
+				sprintf( 'WenPai Bridge API returned %d', $code )
+			);
+		}
 
-        $data = json_decode( wp_remote_retrieve_body( $response ), true );
-        if ( ! is_array( $data ) ) {
-            return new WP_Error(
-                'wenpai_bridge_parse_error',
-                'Invalid JSON response from WenPai Bridge'
-            );
-        }
+		$data = json_decode( wp_remote_retrieve_body( $response ), true );
+		if ( ! is_array( $data ) ) {
+			return new WP_Error(
+				'wenpai_bridge_parse_error',
+				'Invalid JSON response from WenPai Bridge'
+			);
+		}
 
-        return $data;
-    }
+		return $data;
+	}
 }
