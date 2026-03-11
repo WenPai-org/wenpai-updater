@@ -31,7 +31,7 @@ class WenPai_Updater {
 	 *
 	 * @var string
 	 */
-	const VERSION = '1.0.0';
+	const VERSION = '1.2.0';
 
 	/**
 	 * 云桥 API 地址。
@@ -91,13 +91,13 @@ class WenPai_Updater {
 		// Update URI: https://updates.wenpai.net 触发此 filter
 		add_filter(
 			'update_plugins_updates.wenpai.net',
-			array( $this, 'check_update' ),
+			[ $this, 'check_update' ],
 			10,
 			4
 		);
 
 		// 插件详情弹窗
-		add_filter( 'plugins_api', array( $this, 'plugin_info' ), 20, 3 );
+		add_filter( 'plugins_api', [ $this, 'plugin_info' ], 20, 3 );
 	}
 
 	/**
@@ -117,16 +117,13 @@ class WenPai_Updater {
 			return $update;
 		}
 
-		$response = $this->api_request(
-			'update-check',
-			array(
-				'plugins' => array(
-					$this->plugin_file => array(
-						'Version' => $this->version,
-					),
-				),
-			)
-		);
+		$response = $this->api_request( 'update-check', [
+			'plugins' => [
+				$this->plugin_file => [
+					'Version' => $this->version,
+				],
+			],
+		] );
 
 		if ( is_wp_error( $response ) || empty( $response['plugins'][ $this->plugin_file ] ) ) {
 			return $update;
@@ -134,7 +131,7 @@ class WenPai_Updater {
 
 		$data = $response['plugins'][ $this->plugin_file ];
 
-		return (object) array(
+		return (object) [
 			'id'           => $data['id'] ?? '',
 			'slug'         => $data['slug'] ?? $this->slug,
 			'plugin'       => $this->plugin_file,
@@ -142,12 +139,12 @@ class WenPai_Updater {
 			'new_version'  => $data['version'] ?? '',
 			'url'          => $data['url'] ?? '',
 			'package'      => $data['package'] ?? '',
-			'icons'        => $data['icons'] ?? array(),
-			'banners'      => $data['banners'] ?? array(),
+			'icons'        => $data['icons'] ?? [],
+			'banners'      => $data['banners'] ?? [],
 			'requires'     => $data['requires'] ?? '',
 			'tested'       => $data['tested'] ?? '',
 			'requires_php' => $data['requires_php'] ?? '',
-		);
+		];
 	}
 
 	/**
@@ -171,24 +168,50 @@ class WenPai_Updater {
 
 		$response = $this->api_request( "plugins/{$this->slug}/info" );
 
-		if ( is_wp_error( $response ) ) {
+		if ( ! is_wp_error( $response ) && ! isset( $response['error'] ) && ! empty( $response['name'] ) ) {
+			$info                = new stdClass();
+			$info->name          = $response['name'];
+			$info->slug          = $response['slug'] ?? $this->slug;
+			$info->version       = $response['version'] ?? '';
+			$info->author        = $response['author'] ?? '';
+			$info->homepage      = $response['homepage'] ?? '';
+			$info->download_link = $response['download_link'] ?? '';
+			$info->requires      = $response['requires'] ?? '';
+			$info->tested        = $response['tested'] ?? '';
+			$info->requires_php  = $response['requires_php'] ?? '';
+			$info->last_updated  = $response['last_updated'] ?? '';
+			$info->icons         = $response['icons'] ?? [];
+			$info->banners       = $response['banners'] ?? [];
+			$info->sections      = array_map( [ $this, 'markdown_to_html' ], $response['sections'] ?? [] );
+			$info->external      = true;
+
+			return $info;
+		}
+
+		// API 不可用或插件未注册时，用本地插件头信息兜底
+		$plugin_path = WP_PLUGIN_DIR . '/' . $this->plugin_file;
+		if ( ! file_exists( $plugin_path ) ) {
 			return $result;
 		}
 
-		$info                = new stdClass();
-		$info->name          = $response['name'] ?? '';
-		$info->slug          = $response['slug'] ?? $this->slug;
-		$info->version       = $response['version'] ?? '';
-		$info->author        = $response['author'] ?? '';
-		$info->homepage      = $response['homepage'] ?? '';
-		$info->download_link = $response['download_link'] ?? '';
-		$info->requires      = $response['requires'] ?? '';
-		$info->tested        = $response['tested'] ?? '';
-		$info->requires_php  = $response['requires_php'] ?? '';
-		$info->last_updated  = $response['last_updated'] ?? '';
-		$info->icons         = $response['icons'] ?? array();
-		$info->banners       = $response['banners'] ?? array();
-		$info->sections      = $response['sections'] ?? array();
+		if ( ! function_exists( 'get_plugin_data' ) ) {
+			require_once ABSPATH . 'wp-admin/includes/plugin.php';
+		}
+
+		$plugin_data = get_plugin_data( $plugin_path );
+
+		$info               = new stdClass();
+		$info->name         = $plugin_data['Name'] ?? $this->slug;
+		$info->slug         = $this->slug;
+		$info->version      = $this->version;
+		$info->author       = $plugin_data['AuthorName'] ?? '';
+		$info->homepage     = $plugin_data['PluginURI'] ?? '';
+		$info->requires     = $plugin_data['RequiresWP'] ?? '';
+		$info->requires_php = $plugin_data['RequiresPHP'] ?? '';
+		$info->sections     = [
+			'description' => $plugin_data['Description'] ?? '',
+		];
+		$info->external     = true;
 
 		return $info;
 	}
@@ -203,17 +226,17 @@ class WenPai_Updater {
 	private function api_request( string $endpoint, ?array $body = null ) {
 		$url = self::API_URL . '/' . ltrim( $endpoint, '/' );
 
-		$args = array(
+		$args = [
 			'timeout' => 10,
-			'headers' => array(
+			'headers' => [
 				'Accept' => 'application/json',
-			),
-		);
+			],
+		];
 
 		if ( null !== $body ) {
 			$args['headers']['Content-Type'] = 'application/json';
-			$args['body']                    = wp_json_encode( $body );
-			$response                        = wp_remote_post( $url, $args );
+			$args['body'] = wp_json_encode( $body );
+			$response = wp_remote_post( $url, $args );
 		} else {
 			$response = wp_remote_get( $url, $args );
 		}
@@ -239,5 +262,87 @@ class WenPai_Updater {
 		}
 
 		return $data;
+	}
+
+	/**
+	 * 将 Markdown 文本转换为 HTML。
+	 *
+	 * 仅处理 API 返回的 changelog 中常见的 Markdown 子集：
+	 * 标题、列表、加粗、斜体、行内代码、链接。
+	 *
+	 * @param string $text Markdown 文本。
+	 * @return string HTML。
+	 */
+	private function markdown_to_html( string $text ): string {
+		if ( empty( $text ) || str_starts_with( trim( $text ), '<' ) ) {
+			return $text;
+		}
+
+		// 去掉 CI 自动生成的冗余标题行（WordPress 弹窗已显示插件名和版本）
+		$text = preg_replace( '/^##\s+\S+\s+v[\d.]+\s*\n+/m', '', $text );
+		$text = preg_replace( '/^###?\s+What\'s Changed\s*\n+/mi', '', $text );
+
+		$lines  = explode( "\n", $text );
+		$html   = '';
+		$in_ul  = false;
+
+		foreach ( $lines as $line ) {
+			$trimmed = trim( $line );
+
+			if ( '' === $trimmed ) {
+				if ( $in_ul ) {
+					$html .= "</ul>\n";
+					$in_ul = false;
+				}
+				continue;
+			}
+
+			// 标题 h2-h4
+			if ( preg_match( '/^(#{2,4})\s+(.+)$/', $trimmed, $m ) ) {
+				if ( $in_ul ) {
+					$html .= "</ul>\n";
+					$in_ul = false;
+				}
+				$level = strlen( $m[1] );
+				$html .= sprintf( "<h%d>%s</h%d>\n", $level, esc_html( $m[2] ), $level );
+				continue;
+			}
+
+			// 无序列表
+			if ( preg_match( '/^[-*]\s+(.+)$/', $trimmed, $m ) ) {
+				if ( ! $in_ul ) {
+					$html .= "<ul>\n";
+					$in_ul = true;
+				}
+				$html .= '<li>' . $this->inline_markdown( $m[1] ) . "</li>\n";
+				continue;
+			}
+
+			// 普通段落
+			if ( $in_ul ) {
+				$html .= "</ul>\n";
+				$in_ul = false;
+			}
+			$html .= '<p>' . $this->inline_markdown( $trimmed ) . "</p>\n";
+		}
+
+		if ( $in_ul ) {
+			$html .= "</ul>\n";
+		}
+
+		return $html;
+	}
+
+	/**
+	 * 处理行内 Markdown：加粗、斜体、行内代码、链接。
+	 */
+	private function inline_markdown( string $text ): string {
+		$text = esc_html( $text );
+		$text = preg_replace( '/\*\*(.+?)\*\*/', '<strong>$1</strong>', $text );
+		$text = preg_replace( '/\*(.+?)\*/', '<em>$1</em>', $text );
+		$text = preg_replace( '/`(.+?)`/', '<code>$1</code>', $text );
+		$text = preg_replace( '/\[([^\]]+)\]\(([^)]+)\)/', '<a href="$2">$1</a>', $text );
+
+		return $text;
 	}
 }
